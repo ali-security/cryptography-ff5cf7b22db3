@@ -1,9 +1,7 @@
 name: linkcheck
 on:
-  pull_request: {}
-  push:
-    branches:
-      - main
+  # seal: pull_request/push triggers removed; this workflow is not part of the fork build
+  workflow_dispatch: {}
 
 permissions:
   contents: read

@@ -1,8 +1,7 @@
 name: Lock Issues
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '0 0 * * *'
+  # seal: schedule trigger removed so it never fires on the fork
 
 permissions:
   issues: "write"
@@ -11,6 +10,7 @@ jobs:
   lock:
     if: github.repository_owner == 'pyca'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: dessant/lock-threads@c1b35aecc5cdb1a34539d14196df55838bb2f836
         with:

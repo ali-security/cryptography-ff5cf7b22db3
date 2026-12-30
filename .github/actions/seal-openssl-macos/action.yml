@@ -1,0 +1,69 @@
+name: Build OpenSSL for macOS universal2 (seal)
+description: >-
+  seal: the pyca/infra build-macos-openssl.yml artifact that 41.0.2's ci.yml
+  downloaded (OpenSSL 3.1.1, Jul 2023) has expired, and the current one ships
+  OpenSSL 4.x which 41.0.2's openssl-sys 0.9.88 refuses. Rebuild it the way
+  pyca/infra@beff0799 (the infra commit current when 41.0.2 was released,
+  which set openssl-version.sh to openssl-3.1.1) did: same version, sha256 and
+  flags, per-arch Configure with the same CFLAGS/openssldir, then lipo into
+  universal2. Output lands in ../openssl-macos-universal2/ exactly where the
+  download step used to put it. OpenSSL backports vendored in seal-openssl/
+  (none in the unpatched base) are applied before Configure.
+runs:
+  using: "composite"
+
+  steps:
+    - name: Load OpenSSL cache
+      id: cache
+      uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: ${{ runner.temp }}/openssl-macos-universal2
+        key: seal-openssl-macos-universal2-3.1.1-${{ hashFiles('.github/actions/seal-openssl-macos/action.yml', '.github/bin/seal_apply_openssl_patches.sh', 'seal-openssl/**') }}-0
+    - name: Build OpenSSL (pyca/infra build-macos-openssl.yml, both arches)
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -ex
+        WORKDIR="$RUNNER_TEMP/openssl-build"
+        mkdir -p "$WORKDIR"
+        cd "$WORKDIR"
+        curl -fsSLo openssl.tar.gz https://github.com/openssl/openssl/releases/download/openssl-3.1.1/openssl-3.1.1.tar.gz
+        shasum -a 256 -c <<< "b3aa61334233b852b63ddb048df181177c2c659eb9d4376008118f9c08d07674 *openssl.tar.gz"
+        for ARCH in x86_64 arm64; do
+          if [ "$ARCH" = "x86_64" ]; then
+            ARCH_CFLAGS="-mmacosx-version-min=10.12 -march=core2"
+            OPENSSLDIR="/usr/local/etc/openssl@3"
+          else
+            ARCH_CFLAGS="-mmacosx-version-min=11.0"
+            OPENSSLDIR="/opt/homebrew/etc/openssl@3"
+          fi
+          rm -rf "src-$ARCH" "$WORKDIR/out-$ARCH"
+          mkdir -p "src-$ARCH"
+          tar zxf openssl.tar.gz -C "src-$ARCH"
+          (
+            cd src-$ARCH/openssl*
+            bash "$GITHUB_WORKSPACE/.github/bin/seal_apply_openssl_patches.sh" "$GITHUB_WORKSPACE/seal-openssl"
+            export CFLAGS="$ARCH_CFLAGS"
+            perl ./Configure \
+                --prefix="$WORKDIR/out-$ARCH" \
+                --openssldir=${OPENSSLDIR} \
+                darwin64-${ARCH}-cc \
+                no-ssl3 no-ssl3-method no-zlib no-shared no-module no-comp no-dynamic-engine enable-ec_nistp_64_gcc_128
+            make -j$(sysctl -n hw.logicalcpu)
+            make install_sw
+          )
+        done
+        OUT="$RUNNER_TEMP/openssl-macos-universal2"
+        rm -rf "$OUT"
+        mkdir -p "$OUT/bin" "$OUT/lib"
+        cp -r "$WORKDIR/out-x86_64/include" "$OUT/"
+        cp -r "$WORKDIR/out-x86_64/lib/pkgconfig" "$OUT/lib/"
+        lipo -create -output "$OUT/lib/libssl.a" "$WORKDIR/out-x86_64/lib/libssl.a" "$WORKDIR/out-arm64/lib/libssl.a"
+        lipo -create -output "$OUT/lib/libcrypto.a" "$WORKDIR/out-x86_64/lib/libcrypto.a" "$WORKDIR/out-arm64/lib/libcrypto.a"
+        rm -rf "$WORKDIR"
+    - name: Place OpenSSL where the pyca/infra download step put it
+      shell: bash
+      run: |
+        rm -rf "$GITHUB_WORKSPACE/../openssl-macos-universal2"
+        cp -R "$RUNNER_TEMP/openssl-macos-universal2" "$GITHUB_WORKSPACE/../openssl-macos-universal2"
+        lipo -info "$GITHUB_WORKSPACE/../openssl-macos-universal2/lib/libcrypto.a"

@@ -20,7 +20,7 @@ if [[ "${TYPE}" == "openssl" ]]; then
     pushd openssl
     git checkout "${VERSION}"
   else
-    curl -O "https://www.openssl.org/source/openssl-${VERSION}.tar.gz"
+    curl -LO "https://www.openssl.org/source/openssl-${VERSION}.tar.gz"  # seal: openssl.org/source now redirects to the GitHub release asset; -L follows it
     tar zxf "openssl-${VERSION}.tar.gz"
     pushd "openssl-${VERSION}"
   fi
@@ -74,7 +74,10 @@ elif [[ "${TYPE}" == "boringssl" ]]; then
   git checkout "${VERSION}"
   mkdir build
   pushd build
-  cmake .. -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_INSTALL_PREFIX="${OSSL_PATH}"
+  # seal: the May 2023 BoringSSL builds with -Werror; ubuntu-24.04's GCC 13 adds warnings
+  # (ignored-attributes in bio_test.cc, ...) the 2023 runner's GCC did not emit. Keep them warnings.
+  SEAL_NOERR="-Wno-error=ignored-attributes -Wno-error=array-bounds -Wno-error=stringop-overflow -Wno-error=maybe-uninitialized -Wno-error=dangling-pointer"
+  cmake .. -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_INSTALL_PREFIX="${OSSL_PATH}" -DCMAKE_C_FLAGS="${SEAL_NOERR}" -DCMAKE_CXX_FLAGS="${SEAL_NOERR}"
   make -j"$(nproc)"
   make install
   # delete binaries we don't need

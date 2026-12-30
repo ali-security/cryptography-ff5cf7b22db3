@@ -4,14 +4,13 @@ permissions:
 
 on:
   workflow_dispatch:
-  schedule:
-    # Run daily
-    - cron: "0 0 * * *"
+  # seal: schedule trigger removed so it never fires on the fork
 
 jobs:
   bump:
     if: github.repository_owner == 'pyca'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v3.5.2
       - id: check-sha-boring

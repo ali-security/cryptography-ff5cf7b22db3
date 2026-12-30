@@ -1,0 +1,62 @@
+name: Build OpenSSL for Windows (seal)
+description: >-
+  seal: the pyca/infra build-windows-openssl.yml artifacts that 41.0.2's
+  ci.yml downloaded (OpenSSL 3.1.1, Jul 2023) have expired, and the current
+  ones ship OpenSSL 4.x which 41.0.2's openssl-sys 0.9.88 refuses. Rebuild
+  them the way pyca/infra@beff0799 did (openssl-3.1.1 at its sha256,
+  $OPENSSL_BUILD_FLAGS_WINDOWS plus no-tests, Configure target VC-WIN32 / VC-WIN64A, static
+  libs and headers staged into C:/openssl-<name>/ where the download step
+  put them). Only the libraries are built (`nmake build_sw`), and the MSVC
+  environment comes from msvc-dev-cmd instead of the hardcoded VS2022
+  Enterprise path the old runner image had. OpenSSL backports vendored in
+  seal-openssl/ (none in the unpatched base) are applied before Configure.
+inputs:
+  openssl-name:
+    description: 'win32 or win64'
+    required: true
+
+runs:
+  using: "composite"
+
+  steps:
+    - name: Load OpenSSL cache
+      id: cache
+      uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: C:/openssl-${{ inputs.openssl-name }}
+        key: seal-openssl-windows-${{ inputs.openssl-name }}-3.1.1-${{ hashFiles('.github/actions/seal-openssl-windows/action.yml', '.github/bin/seal_apply_openssl_patches.sh', 'seal-openssl/**') }}-0
+    - uses: ilammy/msvc-dev-cmd@v1
+      if: steps.cache.outputs.cache-hit != 'true'
+      with:
+        arch: ${{ inputs.openssl-name == 'win32' && 'x86' || 'amd64' }}
+    - name: Download and patch the OpenSSL source
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -ex
+        mkdir -p "$RUNNER_TEMP/openssl-build"
+        cd "$RUNNER_TEMP/openssl-build"
+        curl -fsSLo openssl.tar.gz https://github.com/openssl/openssl/releases/download/openssl-3.1.1/openssl-3.1.1.tar.gz
+        echo "b3aa61334233b852b63ddb048df181177c2c659eb9d4376008118f9c08d07674 *openssl.tar.gz" | sha256sum -c -
+        tar zxf openssl.tar.gz
+        cd openssl-3.1.1
+        bash "$GITHUB_WORKSPACE/.github/bin/seal_apply_openssl_patches.sh" "$GITHUB_WORKSPACE/seal-openssl"
+    - name: Build OpenSSL
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: pwsh
+      working-directory: ${{ runner.temp }}/openssl-build/openssl-3.1.1
+      run: |
+        $ErrorActionPreference = "Stop"
+        $target = if ("${{ inputs.openssl-name }}" -eq "win32") { "VC-WIN32" } else { "VC-WIN64A" }
+        # no-tests: the current MSVC rejects test\build_wincrypt_test.c's `#warning` (C1188); the
+        # test programs are not part of what cryptography links.
+        perl Configure no-ssl3 no-ssl3-method no-zlib no-shared no-module no-comp no-dynamic-engine no-tests $target
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        nmake build_sw
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $dest = "C:/openssl-${{ inputs.openssl-name }}"
+        New-Item -ItemType Directory -Force -Path "$dest/lib" | Out-Null
+        Copy-Item libcrypto.lib, libssl.lib -Destination "$dest/lib" -Force
+        Copy-Item -Recurse -Force include "$dest/"
+    - run: ls -R "C:/openssl-${{ inputs.openssl-name }}" | head -20
+      shell: bash

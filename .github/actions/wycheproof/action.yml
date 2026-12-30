@@ -7,6 +7,8 @@ runs:
   steps:
     - uses: actions/checkout@v3.5.2
       with:
-        repository: "google/wycheproof"
+        # seal: google/wycheproof moved to C2SP/wycheproof (no `master` branch) and later
+        # restructured its vector tree; pin the last commit before the 41.0.2 release (2023-07-03).
+        repository: "C2SP/wycheproof"
         path: "wycheproof"
-        ref: "master"
+        ref: "4b971e2157b49f177e3f6960052c70c4d044b72e"

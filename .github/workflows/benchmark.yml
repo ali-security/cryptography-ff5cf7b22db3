@@ -1,10 +1,7 @@
 name: Benchmark
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/benchmark.yml'
-      - 'src/**'
-      - 'tests/**'
+  # seal: pull_request trigger removed; this workflow is not part of the fork build
+  workflow_dispatch: {}
 
 permissions:
   contents: read
