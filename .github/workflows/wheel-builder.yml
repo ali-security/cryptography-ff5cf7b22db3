@@ -72,6 +72,29 @@ jobs:
           path: vectors/dist/cryptography*
           if-no-files-found: error
 
+  openssl-tests:
+    # seal: run OpenSSL's own regression tests for the vendored seal-openssl
+    # fixes (CVE-2024-6119: test_eai_data) against the exact patched OpenSSL
+    # 3.1.1 source tree every wheel leg builds from.
+    needs: [sdist]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    name: "OpenSSL tests (seal-openssl)"
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: openssl-src
+          path: /tmp/seal-ossl
+      - name: Build and test patched OpenSSL
+        run: |
+          set -ex
+          mkdir -p /tmp/openssl-src
+          tar zxf /tmp/seal-ossl/openssl-src.tar.gz -C /tmp/openssl-src
+          cd /tmp/openssl-src
+          ./config no-shared
+          make -j"$(nproc)"
+          make test TESTS="test_eai_data test_v3name test_verify" V=1
+
   manylinux:
     needs: [sdist]
     runs-on: ${{ matrix.MANYLINUX.RUNNER }}
